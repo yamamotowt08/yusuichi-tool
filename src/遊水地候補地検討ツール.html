@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>遊水地候補地検討ツール</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2;
+  --card: #fcfcfb;
+  --line: #dcdbd6;
+  --text: #0b0b0b;
+  --text2: #52514e;
+  --muted: #7a7974;
+  --accent: #2a78d6;
+  --accent-text: #ffffff;
+  --cut: #eb6834;
+  --good: #008300;
+  --bad: #c2410c;
+  --input: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #121211;
+    --card: #1a1a19;
+    --line: #3a3a37;
+    --text: #ffffff;
+    --text2: #c3c2b7;
+    --muted: #93928a;
+    --accent: #3987e5;
+    --cut: #d95926;
+    --good: #4cb84c;
+    --bad: #f08a5d;
+    --input: #232321;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: "Yu Gothic UI", "Yu Gothic", "Meiryo", "Hiragino Sans", sans-serif;
+  font-size: 15px; line-height: 1.6;
+}
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font-size: 24px; margin: 0 0 8px; }
+.example {
+  background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  border-radius: 8px; padding: 10px 14px; margin: 0 0 20px; color: var(--text2);
+}
+.example b { color: var(--text); }
+section.step {
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px 18px 18px; margin: 0 0 16px;
+}
+section.step h2 { font-size: 18px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+.num {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-text);
+  font-size: 15px; font-weight: bold;
+}
+.hint { color: var(--text2); margin: 0 0 10px; }
+.small { font-size: 13px; color: var(--muted); }
+textarea, input[type=text] {
+  font: inherit; color: var(--text); background: var(--input);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
+}
+textarea { width: 100%; height: 120px; font-family: Consolas, "MS Gothic", monospace; font-size: 13px; }
+input.num-in { width: 90px; text-align: right; }
+button {
+  font: inherit; cursor: pointer; border-radius: 6px; padding: 6px 14px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text);
+}
+button.main { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: bold; }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; }
+.result { font-size: 17px; font-weight: bold; margin: 12px 0 0; }
+.result .sub { font-size: 14px; font-weight: normal; color: var(--text2); }
+.warn { color: var(--bad); }
+
+/* 流量のグラフ */
+.chart { position: relative; margin: 10px 0 0; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .tip {
+  position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; padding: 2px 8px; font-size: 13px; white-space: nowrap; display: none;
+  box-shadow: 0 1px 4px rgba(0,0,0,.15);
+}
+
+/* 地図 */
+.maptools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 0 8px; }
+.search { display: flex; gap: 6px; flex: 1 1 320px; }
+.search input { flex: 1; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; padding: 5px 12px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.places { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.places button { padding: 3px 10px; font-size: 13px; }
+#map { height: 480px; border-radius: 8px; border: 1px solid var(--line); }
+#map.drawing { cursor: crosshair; }
+.drawbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; }
+.drawbar .msg { color: var(--text2); }
+.cand-label span {
+  display: flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border-radius: 50%; background: #fff; color: #0b0b0b; font-weight: bold; font-size: 14px;
+  border: 3px solid; box-shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+
+/* 候補地 */
+.cands { display: grid; gap: 10px; margin: 12px 0 0; }
+.cand { border: 1px solid var(--line); border-left: 6px solid; border-radius: 8px; padding: 10px 14px; }
+.cand .head { display: flex; align-items: center; gap: 10px; }
+.cand .head input { font-weight: bold; width: 200px; }
+.cand .head .del { margin-left: auto; }
+.cand .facts { margin: 6px 0 0; color: var(--text2); }
+.cand .vol { margin: 6px 0 0; font-weight: bold; font-size: 16px; }
+.ok { color: var(--good); }
+.ng { color: var(--bad); }
+
+/* 比較表 */
+.tablewrap { overflow-x: auto; margin: 10px 0 0; }
+table.cmp { border-collapse: collapse; min-width: 100%; }
+table.cmp th, table.cmp td { border: 1px solid var(--line); padding: 5px 8px; text-align: center; white-space: nowrap; }
+table.cmp th:first-child, table.cmp td:first-child { text-align: left; background: var(--bg); }
+table.cmp thead th { background: var(--bg); }
+table.cmp .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+table.cmp input { width: 90px; text-align: center; padding: 3px 6px; }
+table.cmp input.wide { width: 220px; text-align: left; }
+table.cmp select { font: inherit; padding: 2px 4px; }
+footer { color: var(--muted); font-size: 12px; margin: 24px 0 0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>遊水地 候補地検討ツール</h1>
+  <p class="example"><b>たとえば：</b>〇〇川の洪水のピーク 1,200 m³/s を 1,000 m³/s に下げたい。川ぞいの田んぼ A・B・C のどこに遊水地をつくれば水をためきれるか、地図で囲んでくらべる。</p>
+
+  <!-- 1 必要な量 -->
+  <section class="step" id="step1">
+    <h2><span class="num">1</span>ためないといけない水の量を出す</h2>
+    <p class="hint">洪水の流量の表（時刻と流量の 2 列）を Excel でコピーして貼ってください。表がないときは、とばして 2 へ進んでも大丈夫です。</p>
+    <textarea id="flowText" placeholder="時刻&#9;流量(m3/s)&#10;0:00&#9;120&#10;1:00&#9;260&#10;2:00&#9;480&#10;…"></textarea>
+    <div class="row">
+      <label>何 m³/s まで下げたいですか　<input type="text" inputmode="decimal" class="num-in" id="cutQ"> m³/s</label>
+    </div>
+    <div class="row small">
+      <label>量がもうわかっているときは、ここに入れても OK　<input type="text" inputmode="decimal" class="num-in" id="needDirect"> 万 m³</label>
+    </div>
+    <div class="result" id="needResult"></div>
+    <div class="chart" id="chart"></div>
+  </section>
+
+  <!-- 2 地図で囲む -->
+  <section class="step" id="step2">
+    <h2><span class="num">2</span>候補地を地図で囲む</h2>
+    <p class="hint">「＋ 候補地を囲む」を押して、地図の上で候補地のまわりをクリックしていきます。面積・地面の高さが出るので、水をためる高さ（計画高水位など）を入れてください。</p>
+    <div class="maptools">
+      <form class="search" id="searchForm">
+        <input type="text" id="place" placeholder="場所をさがす（例：渡良瀬遊水地、〇〇市〇〇町）">
+        <button type="submit">さがす</button>
+      </form>
+      <div class="seg" id="layerSeg">
+        <button type="button" data-layer="photo" class="on">写真</button>
+        <button type="button" data-layer="std">地図</button>
+        <button type="button" data-layer="relief">土地の高さ</button>
+      </div>
+    </div>
+    <div class="places" id="places"></div>
+    <div id="map"></div>
+    <div class="drawbar">
+      <button type="button" class="main" id="drawBtn">＋ 候補地を囲む</button>
+      <span id="drawCtl" hidden>
+        <button type="button" id="finishBtn">囲み終わる</button>
+        <button type="button" id="undoBtn">ひとつ戻す</button>
+        <button type="button" id="cancelBtn">やめる</button>
+      </span>
+      <span class="msg" id="drawMsg"></span>
+    </div>
+    <div class="cands" id="cands"></div>
+  </section>
+
+  <!-- 3 くらべる -->
+  <section class="step" id="step3">
+    <h2><span class="num">3</span>くらべて Excel に保存</h2>
+    <p class="hint">家の数・費用・評価は、わかる所だけ入れてください。</p>
+    <div class="tablewrap" id="cmpWrap"></div>
+    <div class="row">
+      <button type="button" class="main" id="saveBtn">Excel に保存</button>
+      <span class="small" id="saveMsg"></span>
+    </div>
+  </section>
+
+  <footer>
+    <span>地図・地面の高さ：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院（地理院タイル・標高タイル）</a>　地名さがし：国土地理院</span>
+    <span><a href="#" id="resetLink">はじめからやり直す</a>　v1.0.0</span>
+  </footer>
+</main>
+
+<script>
+'use strict';
+
+/* ───────── 共通 ───────── */
+const $ = id => document.getElementById(id);
+const COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
+const LETTERS = 'ABCDEFGH';
+const STORE_KEY = 'yusuichi-tool-v1';
+
+// 全角の数字やカンマが入っていても読む
+function toNum(s) {
+  if (s == null) return NaN;
+  const t = String(s).normalize('NFKC').replace(/[,\s]/g, '').replace(/[−ー－]/g, '-');
+  if (t === '' || !/^-?\d*\.?\d+(e-?\d+)?$/i.test(t)) return NaN;
+  return Number(t);
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmt(n, d = 1) {
+  return n.toLocaleString('ja-JP', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+// 量の表示：1 万 m³ 以上は「万 m³」
+function fmtVol(v) {
+  if (v >= 1e4) return `約 ${fmt(v / 1e4, 1)} 万 m³`;
+  return `約 ${Math.round(v).toLocaleString('ja-JP')} m³`;
+}
+
+const state = {
+  flowText: '', cutQ: '', needDirect: '',
+  cands: [],   // {id, letter, color, name, latlngs, H, d, houses, cost, grade, note, stats, error}
+};
+let need = null;      // ためないといけない量（m³）。わからないときは null
+let flowCalc = null;  // 流量の表から計算した結果
+
+/* ───────── 保存（このパソコンのブラウザの中だけ） ───────── */
+let saveTimer = null;
+function saveLater() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      const data = {
+        flowText: state.flowText, cutQ: state.cutQ, needDirect: state.needDirect,
+        cands: state.cands.map(c => ({ ...c, error: null, loading: false })),
+      };
+      localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    } catch (e) { /* 保存できなくても動かす */ }
+  }, 300);
+}
+function loadSaved() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (!s) return;
+    state.flowText = s.flowText || '';
+    state.cutQ = s.cutQ || '';
+    state.needDirect = s.needDirect || '';
+    state.cands = Array.isArray(s.cands) ? s.cands : [];
+  } catch (e) { /* なにもしない */ }
+}
+
+/* ───────── 1 流量の表 → ためないといけない量 ───────── */
+
+// 時刻の文字 → 時間（h）。読めなければ null
+function parseTime(s) {
+  s = s.normalize('NFKC').trim();
+  if (s === '') return null;
+  let m;
+  if (/^-?\d+(\.\d+)?$/.test(s)) return { h: Number(s), kind: 'num' };
+  if ((m = s.match(/^(\d{1,3}):(\d{2})(?::(\d{2}))?$/))) return { h: +m[1] + m[2] / 60 + (m[3] ? m[3] / 3600 : 0), kind: 'clock' };
+  if ((m = s.match(/^(\d{1,2})時(?:(\d{1,2})分)?$/))) return { h: +m[1] + (m[2] ? m[2] / 60 : 0), kind: 'clock' };
+  if ((m = s.match(/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})日?\s*(\d{1,2})(?:[:時](\d{1,2}))?(?::(\d{2}))?/))) {
+    return { h: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +(m[5] || 0), +(m[6] || 0)) / 3600000, kind: 'date' };
+  }
+  if ((m = s.match(/^(\d{1,2})[\/月](\d{1,2})日?\s+(\d{1,2})(?:[:時](\d{1,2}))?/))) {
+    return { h: Date.UTC(2000, m[1] - 1, +m[2], +m[3], +(m[4] || 0)) / 3600000, kind: 'date' };
+  }
+  return null;
+}
+
+function parseFlow(text) {
+  const rows = [];
+  let skipped = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    let cells = line.includes('\t') ? line.split('\t') : line.includes(',') && !/\d,\d{3}/.test(line) ? line.split(',') : line.split(/\s+/);
+    cells = cells.map(c => c.trim()).filter(c => c !== '');
+    if (!cells.length) continue;
+    const q = toNum(cells[cells.length - 1]);
+    if (!isFinite(q)) { skipped++; continue; }   // 見出しの行など
+    const timeText = cells.slice(0, -1).join(' ');
+    rows.push({ timeText, q });
+  }
+  if (rows.length < 2) return { error: rows.length ? 'データが 1 行しかありません' : '' };
+
+  // 時刻の列
+  const hasTime = rows.every(r => r.timeText !== '');
+  let times, note;
+  if (hasTime) {
+    const ts = rows.map(r => parseTime(r.timeText));
+    if (ts.some(t => !t)) {
+      const bad = rows[ts.findIndex(t => !t)].timeText;
+      return { error: `時刻「${bad}」が読めません（0:00、1:00 や 2026/7/1 1:00 の形にしてください）` };
+    }
+    times = ts.map(t => t.h);
+    // Excel の日付の数字（45000 くらい）は「日」
+    if (ts[0].kind === 'num' && times.every(h => h > 20000)) times = times.map(h => h * 24);
+    // 23:00 → 0:00 のように日をまたいだら 24 時間足す
+    if (ts[0].kind === 'clock') {
+      let add = 0;
+      for (let i = 1; i < times.length; i++) {
+        if (times[i] + add < times[i - 1]) add += 24;
+        times[i] += add;
+      }
+    }
+    for (let i = 1; i < times.length; i++) {
+      if (!(times[i] > times[i - 1])) return { error: `時刻がふえていない行があります（${rows[i - 1].timeText} → ${rows[i].timeText}）` };
+    }
+    note = '';
+  } else {
+    times = rows.map((r, i) => i);
+    note = '時刻の列がないので、1 時間ごとのデータとして計算しました';
+  }
+  const t0 = times[0];
+  const pts = rows.map((r, i) => ({ t: times[i] - t0, q: r.q, label: hasTime ? r.timeText : `${i} 時間` }));
+  return { pts, note };
+}
+
+// 下げたい流量を超えた分（m³）。折れ線のあいだは直線で、横切る所もきちんと計算
+function excessVolume(pts, cut) {
+  let v = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dt = (pts[i].t - pts[i - 1].t) * 3600;
+    const e0 = pts[i - 1].q - cut, e1 = pts[i].q - cut;
+    if (e0 >= 0 && e1 >= 0) v += (e0 + e1) / 2 * dt;
+    else if (e0 > 0 || e1 > 0) {
+      const f = e0 / (e0 - e1);
+      v += e0 > 0 ? e0 * f * dt / 2 : e1 * (1 - f) * dt / 2;
+    }
+  }
+  return v;
+}
+
+function updateNeed() {
+  const out = $('needResult');
+  const direct = toNum(state.needDirect);
+  flowCalc = null;
+  need = null;
+  let html = '';
+
+  const parsed = state.flowText.trim() ? parseFlow(state.flowText) : null;
+  const cut = toNum(state.cutQ);
+  if (parsed && parsed.error) html = `<span class="warn">${esc(parsed.error)}</span>`;
+  else if (parsed) {
+    const peak = Math.max(...parsed.pts.map(p => p.q));
+    flowCalc = { ...parsed, peak, cut: isFinite(cut) ? cut : null };
+    const span = parsed.pts[parsed.pts.length - 1].t;
+    const info = `（${parsed.pts.length} 個のデータ・${fmt(span, span % 1 ? 1 : 0)} 時間分${parsed.note ? '。' + parsed.note : ''}）`;
+    if (!isFinite(cut)) {
+      html = `ピークは ${Math.round(peak).toLocaleString('ja-JP')} m³/s です。何 m³/s まで下げたいかを入れてください。<div class="sub">${esc(info)}</div>`;
+    } else if (cut >= peak) {
+      html = `<span class="warn">ピーク（${Math.round(peak).toLocaleString('ja-JP')} m³/s）より小さい値を入れてください</span>`;
+    } else {
+      const v = excessVolume(parsed.pts, cut);
+      flowCalc.volume = v;
+      need = v;
+      html = `ためないといけない量は ${fmtVol(v)} です` +
+        `<div class="sub">ピーク ${Math.round(peak).toLocaleString('ja-JP')} m³/s を ${cut.toLocaleString('ja-JP')} m³/s に下げるとき ${esc(info)}<br>` +
+        `※ ${cut.toLocaleString('ja-JP')} m³/s を超えた分だけを、ちょうどためる計算です。越流堤の形によっては、これより多く要ります。</div>`;
+    }
+  }
+  if (isFinite(direct) && direct > 0) {
+    need = direct * 1e4;
+    html = `ためないといけない量は ${fmtVol(need)} です（入れた値）` + (html ? `<div class="sub">流量の表からの計算より、入れた値を使っています。</div>` : '');
+  }
+  out.innerHTML = html;
+  drawChart();
+  renderCands();
+  renderTable();
+}
+
+/* 流量のグラフ */
+function drawChart() {
+  const box = $('chart');
+  if (!flowCalc) { box.innerHTML = ''; return; }
+  const { pts, cut, peak } = flowCalc;
+  const W = Math.max(320, box.clientWidth || 640), H = 240;
+  const m = { l: 56, r: 16, t: 26, b: 34 };
+  const tMax = pts[pts.length - 1].t;
+  const yMax = niceMax(peak * 1.05);
+  const x = t => m.l + (W - m.l - m.r) * t / tMax;
+  const y = q => m.t + (H - m.t - m.b) * (1 - q / yMax);
+
+  const css = getComputedStyle(document.documentElement);
+  const cLine = css.getPropertyValue('--accent').trim();
+  const cCut = css.getPropertyValue('--cut').trim();
+  const cGrid = css.getPropertyValue('--line').trim();
+  const cText = css.getPropertyValue('--text2').trim();
+
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="洪水の流量のグラフ">`;
+  // 目盛り
+  for (const q of ticks(yMax)) {
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(q)}" y2="${y(q)}" stroke="${cGrid}" stroke-width="1"/>`;
+    s += `<text x="${m.l - 6}" y="${y(q) + 4}" text-anchor="end" font-size="11" fill="${cText}">${q.toLocaleString('ja-JP')}</text>`;
+  }
+  for (const t of ticks(tMax)) {
+    s += `<text x="${x(t)}" y="${H - m.b + 16}" text-anchor="middle" font-size="11" fill="${cText}">${t}</text>`;
+  }
+  s += `<text x="${W - m.r}" y="${H - 4}" text-anchor="end" font-size="11" fill="${cText}">時間</text>`;
+  s += `<text x="4" y="12" font-size="11" fill="${cText}">流量（m³/s）</text>`;
+
+  // ためる分（下げたい流量より上）を塗る
+  if (cut != null && cut < peak) {
+    let d = '';
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (i > 0) {
+        const a = pts[i - 1];
+        if ((a.q - cut) * (p.q - cut) < 0) {
+          const tc = a.t + (p.t - a.t) * (a.q - cut) / (a.q - p.q);
+          d += `L${x(tc)},${y(cut)}`;
+        }
+      }
+      d += `${d ? 'L' : 'M'}${x(p.t)},${y(Math.max(p.q, cut))}`;
+    }
+    d += `L${x(tMax)},${y(cut)}L${x(0)},${y(cut)}Z`;
+    s += `<path d="${d}" fill="${cCut}" fill-opacity="0.35" stroke="none"/>`;
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(cut)}" y2="${y(cut)}" stroke="${cCut}" stroke-width="2" stroke-dasharray="6 4"/>`;
+    // ためる分のラベル（いちばん高い所の上）
+    const pk = pts.reduce((a, b) => (b.q > a.q ? b : a));
+    const lx = Math.min(Math.max(x(pk.t), m.l + 80), W - m.r - 80);
+    s += `<text x="${lx}" y="${Math.max(y(pk.q) - 8, m.t + 10)}" font-size="12" font-weight="bold" fill="${css.getPropertyValue('--text').trim()}" text-anchor="middle">ためる分 ${fmtVol(flowCalc.volume || 0)}</text>`;
+    s += `<text x="${W - m.r - 2}" y="${y(cut) - 5}" text-anchor="end" font-size="11" fill="${cText}">${cut.toLocaleString('ja-JP')} m³/s まで下げる</text>`;
+  }
+  // 流量の線
+  s += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t)},${y(p.q)}`).join('')}" fill="none" stroke="${cLine}" stroke-width="2" stroke-linejoin="round"/>`;
+  s += `<line class="hx" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" stroke="${cText}" stroke-width="1" visibility="hidden"/>`;
+  s += `<circle class="hd" r="4" fill="${cLine}" stroke="${css.getPropertyValue('--card').trim()}" stroke-width="2" visibility="hidden"/>`;
+  s += `<rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/>`;
+  s += '</svg><div class="tip"></div>';
+  box.innerHTML = s;
+
+  // なぞると その時刻の流量を出す
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip');
+  const hx = svg.querySelector('.hx'), hd = svg.querySelector('.hd');
+  svg.addEventListener('mousemove', e => {
+    const r = svg.getBoundingClientRect();
+    const sx = (e.clientX - r.left) * W / r.width;
+    const t = (sx - m.l) / (W - m.l - m.r) * tMax;
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    const px = x(best.t), py = y(best.q);
+    hx.setAttribute('x1', px); hx.setAttribute('x2', px); hx.setAttribute('visibility', 'visible');
+    hd.setAttribute('cx', px); hd.setAttribute('cy', py); hd.setAttribute('visibility', 'visible');
+    tip.textContent = `${best.label}　${best.q.toLocaleString('ja-JP')} m³/s`;
+    tip.style.display = 'block';
+    const left = px * r.width / W;
+    tip.style.left = Math.min(left + 10, r.width - tip.offsetWidth - 4) + 'px';
+    tip.style.top = Math.max(0, py * r.height / H - 34) + 'px';
+  });
+  svg.addEventListener('mouseleave', () => {
+    tip.style.display = 'none'; hx.setAttribute('visibility', 'hidden'); hd.setAttribute('visibility', 'hidden');
+  });
+}
+function niceStep(max) {
+  const raw = max / 5, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw);
+}
+function niceMax(v) { const s = niceStep(v); return Math.ceil(v / s) * s; }
+function ticks(max) {
+  const s = niceStep(max), out = [];
+  for (let v = 0; v <= max + 1e-9; v += s) out.push(Math.round(v * 1000) / 1000);
+  return out;
+}
+
+/* ───────── 2 地図 ───────── */
+const GSI = 'https://cyberjapandata.gsi.go.jp/xyz';
+const ATTR = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>';
+const baseLayers = {
+  photo: L.tileLayer(`${GSI}/seamlessphoto/{z}/{x}/{y}.jpg`, { maxZoom: 19, maxNativeZoom: 18, attribution: ATTR }),
+  std: L.tileLayer(`${GSI}/std/{z}/{x}/{y}.png`, { maxZoom: 19, maxNativeZoom: 18, attribution: ATTR }),
+  relief: L.tileLayer(`${GSI}/relief/{z}/{x}/{y}.png`, { maxZoom: 19, maxNativeZoom: 15, attribution: ATTR }),
+};
+const map = L.map('map', { doubleClickZoom: false, zoomSnap: 0.5 }).setView([36.2, 138.2], 5);
+let curLayer = baseLayers.photo.addTo(map);
+$('layerSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-layer]');
+  if (!b) return;
+  map.removeLayer(curLayer);
+  curLayer = baseLayers[b.dataset.layer].addTo(map);
+  curLayer.bringToBack();
+  for (const x of $('layerSeg').children) x.classList.toggle('on', x === b);
+});
+
+// 場所をさがす（国土地理院の地名検索）
+$('searchForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('place').value.trim();
+  const box = $('places');
+  if (!q) return;
+  box.innerHTML = '<span class="small">さがしています…</span>';
+  try {
+    const res = await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(q));
+    // 名前がぴったり合うもの → 名前に入っているもの → そのほか の順
+    const rank = f => (f.properties.title === q ? 0 : f.properties.title.includes(q) ? 1 : 2);
+    const list = (await res.json()).map((f, i) => ({ f, i })).sort((x, y) => rank(x.f) - rank(y.f) || x.i - y.i).map(x => x.f).slice(0, 8);
+    if (!list.length) { box.innerHTML = '<span class="small">見つかりませんでした。言葉を変えてみてください。</span>'; return; }
+    const go = f => { const [lng, lat] = f.geometry.coordinates; map.setView([lat, lng], 15); };
+    if (list.length === 1 || rank(list[0]) === 0) { go(list[0]); box.innerHTML = ''; return; }
+    box.innerHTML = '<span class="small">どれですか：</span>';
+    for (const f of list) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = f.properties.title;
+      b.onclick = () => go(f);
+      box.appendChild(b);
+    }
+    go(list[0]);
+  } catch (err) {
+    box.innerHTML = '<span class="small warn">さがせませんでした（インターネットにつながっているか確かめてください）</span>';
+  }
+});
+
+/* 囲む */
+let drawing = null;   // { pts: [LatLng], line, guide, dots }
+function setDrawUI(on) {
+  $('drawBtn').hidden = on;
+  $('drawCtl').hidden = !on;
+  $('map').classList.toggle('drawing', on);
+  if (!on) $('drawMsg').textContent = '';
+}
+function drawMsg() {
+  const n = drawing.pts.length;
+  $('drawMsg').textContent = n < 3
+    ? `地図をクリックして、候補地のまわりの角を打っていきます（いま ${n} 点）`
+    : `いま ${n} 点。最初の点をもう一度クリックするか「囲み終わる」で終わりです`;
+}
+$('drawBtn').onclick = () => {
+  if (state.cands.length >= LETTERS.length) { $('drawMsg').textContent = `候補地は ${LETTERS.length} か所までです`; return; }
+  if (map.getZoom() < 12) { $('drawMsg').textContent = 'もっと地図を大きくしてから囲んでください（候補地のあたりまで近づける）'; return; }
+  const color = COLORS[nextSlot()];
+  drawing = {
+    pts: [], color,
+    line: L.polyline([], { color, weight: 3 }).addTo(map),
+    guide: L.polyline([], { color, weight: 2, dashArray: '4 6' }).addTo(map),
+    dots: L.layerGroup().addTo(map),
+  };
+  setDrawUI(true);
+  drawMsg();
+};
+function endDraw() {
+  if (!drawing) return;
+  map.removeLayer(drawing.line); map.removeLayer(drawing.guide); map.removeLayer(drawing.dots);
+  drawing = null;
+  setDrawUI(false);
+}
+function redrawDraft() {
+  drawing.line.setLatLngs(drawing.pts);
+  drawing.dots.clearLayers();
+  drawing.pts.forEach((p, i) => L.circleMarker(p, {
+    radius: i === 0 ? 7 : 4, color: '#fff', weight: 2, fillColor: drawing.color, fillOpacity: 1,
+  }).addTo(drawing.dots));
+  drawMsg();
+}
+map.on('click', e => {
+  if (!drawing) return;
+  const pts = drawing.pts;
+  if (pts.length >= 3 && map.latLngToContainerPoint(pts[0]).distanceTo(e.containerPoint) < 12) { finishDraw(); return; }
+  if (pts.length && map.latLngToContainerPoint(pts[pts.length - 1]).distanceTo(e.containerPoint) < 4) return;
+  pts.push(e.latlng);
+  redrawDraft();
+});
+map.on('dblclick', () => { if (drawing && drawing.pts.length >= 3) finishDraw(); });
+map.on('mousemove', e => {
+  if (!drawing || !drawing.pts.length) return;
+  const pts = drawing.pts;
+  drawing.guide.setLatLngs(pts.length >= 2 ? [pts[pts.length - 1], e.latlng, pts[0]] : [pts[0], e.latlng]);
+});
+$('finishBtn').onclick = () => {
+  if (drawing.pts.length < 3) { $('drawMsg').textContent = '3 点以上打ってください'; return; }
+  finishDraw();
+};
+$('undoBtn').onclick = () => { drawing.pts.pop(); drawing.guide.setLatLngs([]); redrawDraft(); };
+$('cancelBtn').onclick = endDraw;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && drawing) endDraw(); });
+
+function nextSlot() {
+  const used = new Set(state.cands.map(c => c.letter));
+  return [...LETTERS].findIndex(l => !used.has(l));
+}
+function finishDraw() {
+  const latlngs = drawing.pts.map(p => [p.lat, p.lng]);
+  endDraw();
+  const slot = nextSlot();
+  const c = {
+    id: Date.now().toString(36), letter: LETTERS[slot], color: COLORS[slot], name: `候補${LETTERS[slot]}`,
+    latlngs, H: '', d: '', houses: '', cost: '', grade: '', note: '', stats: null,
+  };
+  state.cands.push(c);
+  state.cands.sort((a, b) => a.letter.localeCompare(b.letter));
+  addShape(c);
+  renderCands(); renderTable(); saveLater();
+  measure(c);
+}
+
+/* 地図の上の候補地 */
+const shapes = new Map();   // id → layerGroup
+function addShape(c) {
+  const g = L.layerGroup().addTo(map);
+  L.polygon(c.latlngs, { color: '#ffffff', weight: 6, opacity: 0.9, fill: false, interactive: false }).addTo(g);
+  const poly = L.polygon(c.latlngs, { color: c.color, weight: 3, fillColor: c.color, fillOpacity: 0.18 }).addTo(g);
+  L.marker(poly.getCenter(), {
+    icon: L.divIcon({ className: 'cand-label', html: `<span style="border-color:${c.color}">${c.letter}</span>`, iconSize: [26, 26] }),
+    interactive: false,
+  }).addTo(g);
+  poly.on('click', () => { if (!drawing) document.getElementById('cand-' + c.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  shapes.set(c.id, { g, poly });
+}
+function removeCand(id) {
+  const s = shapes.get(id);
+  if (s) map.removeLayer(s.g);
+  shapes.delete(id);
+  state.cands = state.cands.filter(c => c.id !== id);
+  renderCands(); renderTable(); saveLater();
+}
+
+/* ───────── 地面の高さ（国土地理院の標高タイル） ───────── */
+// 5m メッシュ（レーザ測量→写真測量）を先に、なければ 10m メッシュ
+const DEM = [
+  { name: 'dem5a_png', z: 15 }, { name: 'dem5b_png', z: 15 }, { name: 'dem5c_png', z: 15 }, { name: 'dem_png', z: 14 },
+];
+const Z = 15;
+const tileCache = new Map();
+function loadDemTile(name, z, x, y) {
+  const key = `${name}/${z}/${x}/${y}`;
+  if (!tileCache.has(key)) {
+    tileCache.set(key, (async () => {
+      const res = await fetch(`${GSI}/${name}/${z}/${x}/${y}.png`);
+      if (res.status === 404) return null;   // データのない所
+      if (!res.ok) throw new Error('tile ' + res.status);
+      const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const cv = document.createElement('canvas');
+      cv.width = 256; cv.height = 256;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bmp, 0, 0);
+      const px = ctx.getImageData(0, 0, 256, 256).data;
+      const h = new Float32Array(65536);
+      for (let i = 0; i < 65536; i++) {
+        const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], a = px[i * 4 + 3];
+        const v = r * 65536 + g * 256 + b;
+        h[i] = a === 0 || v === 8388608 ? NaN : (v < 8388608 ? v : v - 16777216) * 0.01;
+      }
+      return h;
+    })().catch(err => { tileCache.delete(key); throw err; }));
+  }
+  return tileCache.get(key);
+}
+// 緯度経度 → ズーム 15 の画素の位置
+function toPx(lat, lng) {
+  const n = 256 * Math.pow(2, Z);
+  const s = Math.sin(lat * Math.PI / 180);
+  return { x: (lng + 180) / 360 * n, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n };
+}
+function pxToLat(py) {
+  const n = 256 * Math.pow(2, Z);
+  return Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI;
+}
+
+async function measure(c) {
+  c.loading = true; c.error = null;
+  renderCands();
+  try {
+    c.stats = await computeStats(c.latlngs, (done, all) => {
+      const el = document.querySelector(`#cand-${c.id} .facts`);
+      if (el) el.textContent = `地面の高さを読んでいます…（${done} / ${all}）`;
+    });
+  } catch (err) {
+    c.error = err.message === 'too-big'
+      ? '囲んだ所が大きすぎます（60 km² まで）。小さく囲み直してください。'
+      : err.message === 'too-small'
+        ? '囲んだ所が小さすぎます。もう少し広く囲んでください。'
+        : '地面の高さを読めませんでした（インターネットにつながっているか確かめてください）';
+  }
+  c.loading = false;
+  renderCands(); renderTable(); saveLater();
+}
+
+async function computeStats(latlngs, progress) {
+  const poly = latlngs.map(([lat, lng]) => toPx(lat, lng));
+  const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
+  const x0 = Math.floor(Math.min(...xs)), x1 = Math.ceil(Math.max(...xs));
+  const y0 = Math.floor(Math.min(...ys)), y1 = Math.ceil(Math.max(...ys));
+  if ((x1 - x0) * (y1 - y0) > 4e6) throw new Error('too-big');
+
+  // 使うタイルを読む
+  const tx0 = Math.floor(x0 / 256), tx1 = Math.floor((x1 - 1) / 256);
+  const ty0 = Math.floor(y0 / 256), ty1 = Math.floor((y1 - 1) / 256);
+  const jobs = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push([tx, ty]);
+  const tiles = new Map();
+  let done = 0;
+  progress(0, jobs.length);
+  await Promise.all(jobs.map(async ([tx, ty]) => {
+    const arr = await Promise.all(DEM.map(d => {
+      const k = Math.pow(2, Z - d.z);
+      return loadDemTile(d.name, d.z, Math.floor(tx / k), Math.floor(ty / k));
+    }));
+    tiles.set(`${tx}/${ty}`, arr);
+    progress(++done, jobs.length);
+  }));
+  const C = 40075016.686;
+
+  // 1 画素ずつ、囲みの中なら高さを数える（m を cm にまとめて面積を足す）
+  const hist = new Map();
+  let area = 0, nanArea = 0, sumH = 0, minH = Infinity, maxH = -Infinity;
+  for (let py = y0; py < y1; py++) {
+    const yc = py + 0.5;
+    const cross = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if ((a.y > yc) !== (b.y > yc)) cross.push(a.x + (yc - a.y) / (b.y - a.y) * (b.x - a.x));
+    }
+    if (!cross.length) continue;
+    cross.sort((a, b) => a - b);
+    const size = C * Math.cos(pxToLat(yc) * Math.PI / 180) / (256 * Math.pow(2, Z));
+    const pa = size * size;
+    const ty = Math.floor(py / 256), iy = py - ty * 256;
+    for (let k = 0; k + 1 < cross.length; k += 2) {
+      const xa = Math.ceil(cross[k] - 0.5), xb = Math.floor(cross[k + 1] - 0.5);
+      for (let px = xa; px <= xb; px++) {
+        const tx = Math.floor(px / 256), ix = px - tx * 256;
+        const arr = tiles.get(`${tx}/${ty}`);
+        let h = NaN;
+        for (let s = 0; s < DEM.length && isNaN(h); s++) {
+          const t = arr && arr[s];
+          if (!t) continue;
+          if (DEM[s].z === Z) h = t[iy * 256 + ix];
+          else {   // 10m メッシュ（ズーム 14）は 2×2 画素で 1 つ
+            const gx = Math.floor(px / 2), gy = Math.floor(py / 2);
+            h = t[(gy % 256) * 256 + (gx % 256)];
+          }
+        }
+        area += pa;
+        if (isNaN(h)) { nanArea += pa; continue; }
+        const cm = Math.round(h * 100);
+        hist.set(cm, (hist.get(cm) || 0) + pa);
+        sumH += h * pa;
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+  }
+  if (area < 100) throw new Error('too-small');
+  if (area - nanArea <= 0) return { area, nanArea, avg: null, min: null, max: null, hist: { h: [], a: [] } };
+  const keys = [...hist.keys()].sort((a, b) => a - b);
+  return {
+    area, nanArea, avg: sumH / (area - nanArea), min: minH, max: maxH,
+    hist: { h: keys, a: keys.map(k => Math.round(hist.get(k) * 100) / 100) },
+  };
+}
+
+// 水をためる高さ H・掘る深さ d のときにためられる量（m³）
+function storage(stats, H, d) {
+  const top = H + (d || 0);
+  let v = 0;
+  const { h, a } = stats.hist;
+  for (let i = 0; i < h.length; i++) {
+    const z = h[i] / 100;
+    if (z >= top) break;
+    v += (top - z) * a[i];
+  }
+  return v;
+}
+// 必要な量になる「水の高さ＋掘る深さ」
+function levelFor(stats, vol) {
+  let lo = stats.min, hi = stats.max + vol / Math.max(1, stats.area - stats.nanArea) + 1;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (storage(stats, mid, 0) < vol) lo = mid; else hi = mid;
+  }
+  return hi;
+}
+function candResult(c) {
+  const H = toNum(c.H), d = toNum(c.d);
+  if (!c.stats || c.stats.avg == null || !isFinite(H)) return null;
+  const dd = isFinite(d) ? Math.max(0, d) : 0;
+  const v = storage(c.stats, H, dd);
+  const r = { H, d: dd, v };
+  if (need != null && need > 0) {
+    r.ratio = v / need;
+    if (r.ratio < 1) r.digTo = Math.max(0, levelFor(c.stats, need) - H);
+  }
+  return r;
+}
+
+/* 候補地のカード */
+function renderCands() {
+  const box = $('cands');
+  if (!state.cands.length) { box.innerHTML = ''; return; }
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k + '|' + document.activeElement.dataset.id : '';
+  box.innerHTML = state.cands.map(c => {
+    let facts;
+    if (c.loading) facts = '地面の高さを読んでいます…';
+    else if (c.error) facts = `<span class="warn">${esc(c.error)}</span> <button type="button" data-act="retry" data-id="${c.id}">もう一度</button>`;
+    else if (!c.stats) facts = '';
+    else if (c.stats.avg == null) facts = `面積 ${fmt(c.stats.area / 1e4)} ha ・ <span class="warn">この場所は地面の高さのデータがありません</span>`;
+    else {
+      const s = c.stats;
+      const nanPct = s.nanArea / s.area * 100;
+      facts = `面積 ${fmt(s.area / 1e4)} ha ・ 地面の高さ 平均 ${fmt(s.avg)} m（低い所 ${fmt(s.min)} m 〜 高い所 ${fmt(s.max)} m）` +
+        (nanPct >= 1 ? `<br><span class="small">※ 高さのデータがない所（川や池など）が ${fmt(nanPct, 0)}% あります。そこは数えていません。</span>` : '');
+    }
+    const vol = c.stats && c.stats.avg != null && !c.loading && !c.error ? volHtml(c) : '';
+    return `<div class="cand" id="cand-${c.id}" style="border-left-color:${c.color}">
+      <div class="head">
+        <span class="cand-label"><span style="border-color:${c.color}">${c.letter}</span></span>
+        <input type="text" value="${esc(c.name)}" data-k="name" data-id="${c.id}" aria-label="候補地の名前">
+        <button type="button" data-act="zoom" data-id="${c.id}">地図で見る</button>
+        <button type="button" class="del" data-act="del" data-id="${c.id}">消す</button>
+      </div>
+      <div class="facts">${facts}</div>
+      ${c.stats && c.stats.avg != null ? `<div class="row">
+        <label>水をためる高さ <input type="text" inputmode="decimal" class="num-in" value="${esc(c.H)}" data-k="H" data-id="${c.id}" placeholder="例 ${fmt(Math.ceil(c.stats.avg + 2))}"> m（計画高水位など、標高）</label>
+        <label>掘る深さ <input type="text" inputmode="decimal" class="num-in" value="${esc(c.d)}" data-k="d" data-id="${c.id}" placeholder="0"> m</label>
+      </div>` : ''}
+      <div class="vol">${vol}</div>
+    </div>`;
+  }).join('');
+  if (focus) {
+    const [k, id] = focus.split('|');
+    const el = box.querySelector(`input[data-k="${k}"][data-id="${id}"]`);
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }
+}
+$('cands').addEventListener('input', e => {
+  const t = e.target, c = state.cands.find(x => x.id === t.dataset.id);
+  if (!c) return;
+  c[t.dataset.k] = t.value;
+  // 入力中の欄は作り直さず、結果だけ書きかえる
+  if (t.dataset.k === 'H' || t.dataset.k === 'd') $('cand-' + c.id).querySelector('.vol').innerHTML = volHtml(c);
+  renderTable(); saveLater();
+});
+function volHtml(c) {
+  const r = candResult(c);
+  if (!r) return '<span class="small" style="font-weight:normal">水をためる高さを入れると、ためられる量が出ます</span>';
+  let h = `→ ためられる量 ${fmtVol(r.v)}`;
+  if (r.ratio != null) {
+    h += r.ratio >= 1
+      ? `　<span class="ok">✓ 足りる（必要な量の ${fmt(r.ratio * 100, 0)}%）</span>`
+      : `　<span class="ng">✕ 足りない（必要な量の ${fmt(r.ratio * 100, 0)}%）</span>` +
+        `<div class="small" style="font-weight:normal">${r.digTo <= 10
+          ? `掘る深さを ${fmt(Math.ceil(r.digTo * 10) / 10)} m にすると足ります`
+          : 'この広さでは、掘っても足りません（もっと広く囲むか、ほかの候補地と合わせて考えてください）'}</div>`;
+  }
+  return h;
+}
+$('cands').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const c = state.cands.find(x => x.id === b.dataset.id);
+  if (!c) return;
+  if (b.dataset.act === 'del') { if (confirm(`「${c.name}」を消しますか？`)) removeCand(c.id); }
+  if (b.dataset.act === 'zoom') { map.fitBounds(L.latLngBounds(c.latlngs), { padding: [40, 40] }); $('map').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (b.dataset.act === 'retry') measure(c);
+});
+
+/* ───────── 3 比較表 ───────── */
+function tableRows() {
+  // [項目, 候補ごとの値（画面用 html）, Excel 用の値, Excel の書式]
+  const rows = [];
+  const cs = state.cands;
+  const st = c => (c.stats && c.stats.avg != null ? c.stats : null);
+  rows.push({ label: '面積（ha）', vals: cs.map(c => (c.stats ? c.stats.area / 1e4 : null)), f: '0.0' });
+  rows.push({ label: '地面の高さ 平均（m）', vals: cs.map(c => (st(c) ? st(c).avg : null)), f: '0.00' });
+  rows.push({ label: '地面の高さ 低い所〜高い所（m）', vals: cs.map(c => (st(c) ? `${fmt(st(c).min)}〜${fmt(st(c).max)}` : null)) });
+  rows.push({ label: '水をためる高さ（m）', vals: cs.map(c => { const v = toNum(c.H); return isFinite(v) ? v : null; }), f: '0.00' });
+  rows.push({ label: '掘る深さ（m）', vals: cs.map(c => { const v = toNum(c.d); return isFinite(v) ? v : (candResult(c) ? 0 : null); }), f: '0.0' });
+  rows.push({ label: 'ためられる量（万m³）', vals: cs.map(c => { const r = candResult(c); return r ? r.v / 1e4 : null; }), f: '0.0' });
+  rows.push({
+    label: '必要な量に足りるか',
+    vals: cs.map(c => {
+      const r = candResult(c);
+      if (!r || r.ratio == null) return null;
+      return r.ratio >= 1 ? `✓ 足りる（${fmt(r.ratio * 100, 0)}%）` : `✕ 足りない（${fmt(r.ratio * 100, 0)}%）`;
+    }),
+  });
+  rows.push({ label: '家の数（戸）', key: 'houses', vals: cs.map(c => { const v = toNum(c.houses); return isFinite(v) ? v : (c.houses || null); }), f: '#,##0' });
+  rows.push({ label: '費用（億円）', key: 'cost', vals: cs.map(c => { const v = toNum(c.cost); return isFinite(v) ? v : (c.cost || null); }), f: '#,##0.0' });
+  rows.push({ label: '評価', key: 'grade', vals: cs.map(c => c.grade || null) });
+  rows.push({ label: 'ひとこと', key: 'note', vals: cs.map(c => c.note || null), wide: true });
+  rows.push({
+    label: '場所（中心の緯度・経度）',
+    vals: cs.map(c => {
+      const b = L.latLngBounds(c.latlngs).getCenter();
+      return `${b.lat.toFixed(5)}, ${b.lng.toFixed(5)}`;
+    }),
+  });
+  return rows;
+}
+function renderTable() {
+  const wrap = $('cmpWrap');
+  $('saveBtn').disabled = !state.cands.length;
+  if (!state.cands.length) { wrap.innerHTML = '<p class="small">2 で候補地を囲むと、ここに表が出ます。</p>'; return; }
+  // 入力中の欄があれば作り直さない
+  const a = document.activeElement;
+  if (a && wrap.contains(a) && (a.tagName === 'INPUT')) { refreshTableValues(); return; }
+  const rows = tableRows();
+  let h = '<table class="cmp"><thead><tr><th></th>';
+  for (const c of state.cands) h += `<th><span class="sw" style="background:${c.color}"></span>${esc(c.letter)}　${esc(c.name)}</th>`;
+  h += '</tr></thead><tbody>';
+  rows.forEach((r, ri) => {
+    h += `<tr><td>${esc(r.label)}</td>`;
+    state.cands.forEach((c, ci) => {
+      if (r.key === 'grade') {
+        h += `<td><select data-k="grade" data-id="${c.id}">` +
+          ['', '◎', '○', '△', '×'].map(g => `<option${c.grade === g ? ' selected' : ''}>${g}</option>`).join('') + '</select></td>';
+      } else if (r.key) {
+        h += `<td><input type="text" class="${r.wide ? 'wide' : ''}" data-k="${r.key}" data-id="${c.id}" value="${esc(c[r.key])}"></td>`;
+      } else {
+        h += `<td data-r="${ri}" data-c="${ci}">${cellText(r, r.vals[ci])}</td>`;
+      }
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table>';
+  wrap.innerHTML = h;
+}
+function cellText(r, v) {
+  if (v == null || v === '') return '—';
+  if (typeof v === 'number') return esc(fmt(v, r.f === '#,##0' ? 0 : 1));
+  return esc(v);
+}
+function refreshTableValues() {
+  const rows = tableRows();
+  $('cmpWrap').querySelectorAll('td[data-r]').forEach(td => {
+    td.innerHTML = cellText(rows[td.dataset.r], rows[td.dataset.r].vals[td.dataset.c]);
+  });
+  // 見出しの名前
+  const ths = $('cmpWrap').querySelectorAll('thead th');
+  state.cands.forEach((c, i) => { if (ths[i + 1]) ths[i + 1].innerHTML = `<span class="sw" style="background:${c.color}"></span>${esc(c.letter)}　${esc(c.name)}`; });
+}
+$('cmpWrap').addEventListener('input', e => {
+  const t = e.target, c = state.cands.find(x => x.id === t.dataset.id);
+  if (!c) return;
+  c[t.dataset.k] = t.value;
+  saveLater();
+});
+$('cmpWrap').addEventListener('change', e => {
+  const t = e.target, c = state.cands.find(x => x.id === t.dataset.id);
+  if (c) { c[t.dataset.k] = t.value; saveLater(); }
+});
+
+/* ───────── Excel に保存 ───────── */
+function xmlEsc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ''); }
+function colName(i) { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+
+// 書式の番号（styles.xml の cellXfs の順）
+const XS = { plain: 0, title: 1, head: 2, label: 3, text: 4, n1: 5, n2: 6, n0: 7, note: 8, n1c: 9 };
+function stylesXml() {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="0.00"/><numFmt numFmtId="166" formatCode="#,##0.0"/></numFmts>
+<fonts count="4">
+<font><sz val="11"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>
+<font><b/><sz val="14"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>
+<font><b/><sz val="11"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>
+<font><sz val="9"/><color rgb="FF595959"/><name val="游ゴシック"/><family val="3"/><charset val="128"/></font>
+</fonts>
+<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="10">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="標準" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+}
+// rows: [[{v, s}...]]、cols: 列の幅
+function sheetXml(rows, cols, opt = {}) {
+  let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';
+  x += '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
+  x += '<sheetViews><sheetView workbookViewId="0"' + (opt.zoom ? ` zoomScale="${opt.zoom}"` : '') + '/></sheetViews>';
+  x += '<cols>' + cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols><sheetData>';
+  rows.forEach((row, ri) => {
+    x += `<row r="${ri + 1}">`;
+    row.forEach((cell, ci) => {
+      if (!cell) return;
+      const ref = colName(ci) + (ri + 1);
+      const s = cell.s || 0;
+      if (cell.v == null || cell.v === '') x += `<c r="${ref}" s="${s}"/>`;
+      else if (typeof cell.v === 'number') x += `<c r="${ref}" s="${s}"><v>${cell.v}</v></c>`;
+      else x += `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(cell.v)}</t></is></c>`;
+    });
+    x += '</row>';
+  });
+  x += '</sheetData>';
+  x += '<pageMargins left="0.6" right="0.6" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>';
+  x += `<pageSetup paperSize="9" orientation="${opt.portrait ? 'portrait' : 'landscape'}" fitToWidth="1" fitToHeight="0"/>`;
+  x += '</worksheet>';
+  return x;
+}
+async function makeXlsx(sheets) {
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`);
+  zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  zip.file('xl/styles.xml', stylesXml());
+  sheets.forEach((s, i) => zip.file(`xl/worksheets/sheet${i + 1}.xml`, s.xml));
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function buildWorkbook() {
+  const today = new Date();
+  const ymd = `${today.getFullYear()}/${today.getMonth() + 1}/${today.getDate()}`;
+  const rows = [];
+  rows.push([{ v: '遊水地 候補地の比較表', s: XS.title }]);
+  rows.push([{ v: `作成日 ${ymd}`, s: XS.plain }]);
+  let needLine = 'ためないといけない量：（入れていません）';
+  if (need != null) {
+    needLine = `ためないといけない量：${fmtVol(need)}`;
+    const direct = toNum(state.needDirect);
+    if (isFinite(direct) && direct > 0) needLine += '（入れた値）';
+    else if (flowCalc && flowCalc.cut != null) needLine += `（ピーク ${Math.round(flowCalc.peak).toLocaleString('ja-JP')} m³/s を ${flowCalc.cut.toLocaleString('ja-JP')} m³/s に下げるとき）`;
+  }
+  rows.push([{ v: needLine, s: XS.plain }]);
+  rows.push([]);
+  rows.push([{ v: '項目', s: XS.head }, ...state.cands.map(c => ({ v: `${c.letter}　${c.name}`, s: XS.head }))]);
+  for (const r of tableRows()) {
+    const s = r.f === '0.0' ? XS.n1 : r.f === '0.00' ? XS.n2 : r.f === '#,##0' ? XS.n0 : r.f === '#,##0.0' ? XS.n1c : XS.text;
+    rows.push([{ v: r.label, s: XS.label }, ...r.vals.map(v => ({ v: v == null ? '' : v, s: typeof v === 'number' ? s : XS.text }))]);
+  }
+  rows.push([]);
+  const notes = [
+    '※ 地面の高さは、国土地理院の標高データ（5m メッシュ、ない所は 10m メッシュ）から読みました。',
+    '※ ためられる量は、囲んだ所に「水をためる高さ」まで水が入るとしたときの量です（周りの堤防の分は引いていません）。',
+    '※ 掘る深さは、囲んだ所をすべて同じ深さで掘るとして計算しています。',
+  ];
+  for (const n of notes) rows.push([{ v: n, s: XS.note }]);
+  const sheets = [{ name: '比較表', xml: sheetXml(rows, [30, ...state.cands.map(() => 22)]) }];
+
+  // 流量の表（使ったときだけ）
+  if (flowCalc && flowCalc.cut != null && flowCalc.volume != null) {
+    const fr = [[{ v: '洪水の流量', s: XS.title }], [{ v: `下げたい流量 ${flowCalc.cut.toLocaleString('ja-JP')} m³/s ／ ためないといけない量 ${fmtVol(flowCalc.volume)}`, s: XS.plain }], []];
+    fr.push([{ v: '時刻', s: XS.head }, { v: '経過時間（h）', s: XS.head }, { v: '流量（m³/s）', s: XS.head }, { v: '下げたい流量を超えた分（m³/s）', s: XS.head }]);
+    for (const p of flowCalc.pts) {
+      fr.push([{ v: p.label, s: XS.text }, { v: Math.round(p.t * 1000) / 1000, s: XS.n2 }, { v: p.q, s: XS.n1 }, { v: Math.max(0, p.q - flowCalc.cut), s: XS.n1 }]);
+    }
+    sheets.push({ name: '流量', xml: sheetXml(fr, [22, 14, 14, 28], { portrait: true }) });
+  }
+  return sheets;
+}
+$('saveBtn').onclick = async () => {
+  if (!state.cands.length) return;
+  try {
+    const blob = await makeXlsx(buildWorkbook());
+    const d = new Date();
+    const name = `遊水地候補地_比較表_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.xlsx`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    $('saveMsg').textContent = `「${name}」を保存しました（ダウンロードのフォルダ）`;
+  } catch (err) {
+    $('saveMsg').textContent = '保存できませんでした：' + err.message;
+  }
+};
+
+/* ───────── はじめ ───────── */
+$('flowText').addEventListener('input', e => { state.flowText = e.target.value; updateNeed(); saveLater(); });
+$('cutQ').addEventListener('input', e => { state.cutQ = e.target.value; updateNeed(); saveLater(); });
+$('needDirect').addEventListener('input', e => { state.needDirect = e.target.value; updateNeed(); saveLater(); });
+$('resetLink').addEventListener('click', e => {
+  e.preventDefault();
+  if (!confirm('入れた表・囲んだ候補地をすべて消して、はじめからやり直しますか？')) return;
+  try { localStorage.removeItem(STORE_KEY); } catch (err) { /* なにもしない */ }
+  location.reload();
+});
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawChart, 150); });
+
+loadSaved();
+$('flowText').value = state.flowText;
+$('cutQ').value = state.cutQ;
+$('needDirect').value = state.needDirect;
+for (const c of state.cands) addShape(c);
+if (state.cands.length) map.fitBounds(L.latLngBounds(state.cands.flatMap(c => c.latlngs)), { padding: [40, 40] });
+updateNeed();
+for (const c of state.cands) if (!c.stats) measure(c);
+</script>
+</body>
+</html>
